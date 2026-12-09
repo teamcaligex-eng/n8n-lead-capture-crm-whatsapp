@@ -1,0 +1,300 @@
+{
+  "id": "n01-lead-capture-crm-whatsapp",
+  "name": "N01 - Lead Capture to CRM with WhatsApp Follow-up",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-capture",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "b1000001-0000-4000-8000-000000000001",
+      "name": "Webhook: Lead Form",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1120,
+        0
+      ],
+      "webhookId": "n01-lead-capture",
+      "notes": "POST JSON from a landing form, WhatsApp CTA or ads form. Expected fields: full_name, email, phone, message, source."
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body ?? $input.first().json;\nconst clean = (v) => String(v ?? '').trim();\nconst full_name = clean(body.full_name || body.name);\nconst phone = clean(body.phone || body.whatsapp).replace(/[^0-9]/g, '');\nconst email = clean(body.email).toLowerCase();\nif (!full_name) throw new Error('Missing required field: full_name');\nif (!phone && !email) throw new Error('Provide at least one of: phone, email');\nif (phone && phone.length < 8) throw new Error('Invalid phone number: ' + phone);\nreturn [{ json: {\n  full_name,\n  email,\n  phone,\n  phone_e164: phone ? '+' + phone : '',\n  company: clean(body.company),\n  message: clean(body.message),\n  source: clean(body.source) || 'website',\n  captured_at: new Date().toISOString(),\n} }];"
+      },
+      "id": "b1000001-0000-4000-8000-000000000002",
+      "name": "Normalize Lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -900,
+        0
+      ],
+      "notes": "Validates the submission, strips formatting from the phone number and applies defaults."
+    },
+    {
+      "parameters": {
+        "values": {
+          "fixedCollection": true,
+          "values": [
+            {
+              "name": "firstname",
+              "value": "={{ $json.full_name.split(' ')[0] }}"
+            },
+            {
+              "name": "lastname",
+              "value": "={{ $json.full_name.split(' ').slice(1).join(' ') }}"
+            },
+            {
+              "name": "email",
+              "value": "={{ $json.email }}"
+            },
+            {
+              "name": "phone",
+              "value": "={{ $json.phone_e164 }}"
+            },
+            {
+              "name": "company",
+              "value": "={{ $json.company }}"
+            },
+            {
+              "name": "message",
+              "value": "={{ $json.message }}"
+            },
+            {
+              "name": "lead_source",
+              "value": "={{ $json.source }}"
+            },
+            {
+              "name": "lead_captured_at",
+              "value": "={{ $json.captured_at }}"
+            }
+          ]
+        },
+        "duplicateItem": "allow",
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "b1000001-0000-4000-8000-000000000003",
+      "name": "Map HubSpot Fields",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3,
+      "position": [
+        -680,
+        0
+      ],
+      "notes": "Maps the normalized lead onto HubSpot contact properties. Rename the properties if your portal uses different internal names."
+    },
+    {
+      "parameters": {
+        "resource": "contact",
+        "operation": "create",
+        "additionalFields": {},
+        "selectProperties": []
+      },
+      "id": "b1000001-0000-4000-8000-000000000004",
+      "name": "Create HubSpot Contact",
+      "type": "n8n-nodes-base.hubspot",
+      "typeVersion": 2,
+      "position": [
+        -460,
+        0
+      ],
+      "credentials": {
+        "hubspotOAuth2Api": {
+          "id": "REPLACE_HUBSPOT_OAUTH2_CREDENTIAL_ID",
+          "name": "HubSpot OAuth2"
+        }
+      },
+      "notes": "Creates the CRM contact. The map and item data feed the contact properties."
+    },
+    {
+      "parameters": {
+        "jsCode": "const lead = $input.first().json;\nconst first = lead.first_name || lead.full_name || 'there';\nconst company = lead.company ? ' for ' + lead.company : '';\nconst messages = [\n  { delay_hours: 0, kind: 'instant', text: `Hi ${first}, thanks for contacting us${company}. We received your details and someone from the team will reply today. Reply to this message if it is urgent.` },\n  { delay_hours: 24, kind: 'day1', text: `Hi ${first}, following up on your enquiry${company}. Is there a specific question or deadline we can help with?` },\n  { delay_hours: 72, kind: 'day3', text: `Hi ${first}, closing the loop on your enquiry${company}. If we are not the right fit, reply NO and we will stop messaging.` },\n];\nreturn messages.map((m, i) => ({ json: { ...lead, step: i + 1, step_kind: m.kind, delay_hours: m.delay_hours, message: m.text } }));"
+      },
+      "id": "b1000001-0000-4000-8000-000000000005",
+      "name": "Build Follow-up Sequence",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -240,
+        0
+      ],
+      "notes": "Builds the three-message follow-up sequence. One item per message; edit the copy here."
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "b1000001-0000-4000-8000-000000000006",
+      "name": "Iterate Sequence",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -20,
+        0
+      ],
+      "notes": "Sends one message per pass so the sequence respects the delays between steps."
+    },
+    {
+      "parameters": {
+        "amount": 24,
+        "unit": "hours",
+        "resume": "timeInterval"
+      },
+      "id": "b1000001-0000-4000-8000-000000000007",
+      "name": "Wait Before Next Message",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        200,
+        0
+      ],
+      "notes": "Holds the run for the delay configured on the current sequence item. The wait time is fixed here; set it to match delay_hours on the item."
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "text": "={{ $json.message }}",
+        "recipientType": "phoneNumber",
+        "recipient": "={{ $json.phone_e164 }}",
+        "type": "text",
+        "options": {}
+      },
+      "id": "b1000001-0000-4000-8000-000000000008",
+      "name": "Send WhatsApp Message",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        420,
+        0
+      ],
+      "credentials": {
+        "whatsAppApi": {
+          "id": "REPLACE_WHATSAPP_API_CREDENTIAL_ID",
+          "name": "WhatsApp Business API"
+        }
+      },
+      "notes": "Sends the current sequence step to the lead. Requires a business-initiated template for messages outside the 24-hour customer service window."
+    },
+    {
+      "parameters": {
+        "jsCode": "const steps = $input.all().map(i => i.json);\nconst last = steps[steps.length - 1] || {};\nreturn [{ json: {\n  status: 'sequence_completed',\n  lead: last.full_name || '',\n  phone: last.phone_e164 || '',\n  contact_id: last.contact_id || '',\n  messages_sent: steps.length,\n  completed_at: new Date().toISOString(),\n} }];"
+      },
+      "id": "b1000001-0000-4000-8000-000000000009",
+      "name": "Record Sequence Complete",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        640,
+        0
+      ],
+      "notes": "Writes a summary line for each lead once the last step of the sequence has been sent."
+    }
+  ],
+  "connections": {
+    "Webhook: Lead Form": {
+      "main": [
+        [
+          {
+            "node": "Normalize Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Lead": {
+      "main": [
+        [
+          {
+            "node": "Map HubSpot Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Map HubSpot Fields": {
+      "main": [
+        [
+          {
+            "node": "Create HubSpot Contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create HubSpot Contact": {
+      "main": [
+        [
+          {
+            "node": "Build Follow-up Sequence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Follow-up Sequence": {
+      "main": [
+        [
+          {
+            "node": "Iterate Sequence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Iterate Sequence": {
+      "main": [
+        [
+          {
+            "node": "Record Sequence Complete",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait Before Next Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait Before Next Message": {
+      "main": [
+        [
+          {
+            "node": "Send WhatsApp Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send WhatsApp Message": {
+      "main": [
+        [
+          {
+            "node": "Iterate Sequence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
