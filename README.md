@@ -29,3 +29,13 @@ It uses a Webhook trigger, so it runs on any n8n instance that can receive webho
 ## Provenance
 
 See `PROVENANCE.md` in this directory (exported from n8n 1.x, validated via GitHub Actions).
+
+---
+
+## More templates
+
+Browse 752 niche website and automation kits (static HTML from `$10`, Next.js from `$15`, n8n automations from `$20`):
+
+**https://teamcaligex-eng.github.io/caligex-templates/**
+
+Card checkout: https://whop.com/momentum-lab-4b5a
